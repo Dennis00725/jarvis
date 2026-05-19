@@ -2,6 +2,10 @@ import subprocess, time, os
 import speech_recognition as sr
 import ollama
 
+JARVIS_VOICE = os.getenv("JARVIS_VOICE", "en-gb+m3")
+JARVIS_VOICE_SPEED = os.getenv("JARVIS_VOICE_SPEED", "160")
+JARVIS_VOICE_PITCH = os.getenv("JARVIS_VOICE_PITCH", "0")
+
 SYSTEM = """You are Jarvis. Loyal, efficient, dry-witted British AI assistant.
 Be concise. No markdown, no bullet points. Speak naturally."""
 
@@ -11,7 +15,7 @@ WAKE_WORD = "jarvis"
 def speak(text):
     print(f"\nJarvis> {text}\n")
     subprocess.run(
-        ["espeak-ng", "-v", "en-gb+m3", "-s", "135", "-p", "40", text],
+        ["espeak-ng", "-v", JARVIS_VOICE, "-s", JARVIS_VOICE_SPEED, "-p", JARVIS_VOICE_PITCH, text],
         stderr=subprocess.DEVNULL
     )
 
