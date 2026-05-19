@@ -2,29 +2,17 @@ import subprocess, time, os
 import speech_recognition as sr
 import ollama
 
-# Suppress ALSA/JACK stderr noise
-import ctypes
-ERROR_HANDLER_FUNC = ctypes.CFUNCTYPE(None, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p, ctypes.c_int, ctypes.c_char_p)
-def py_error_handler(filename, line, function, err, fmt): pass
-c_error_handler = ERROR_HANDLER_FUNC(py_error_handler)
-try:
-    asound = ctypes.cdll.LoadLibrary('libasound.so.2')
-    asound.snd_lib_error_set_handler(c_error_handler)
-except:
-    pass
-
 SYSTEM = """You are Jarvis. Loyal, efficient, dry-witted British AI assistant.
-Be concise — 1 to 2 sentences max. No markdown, no bullet points. Speak naturally.
-Always address the user as Dennis. Never say sir or madam."""
+Be concise. No markdown, no bullet points. Speak naturally."""
 
 history = []
 WAKE_WORD = "jarvis"
 
 def speak(text):
     print(f"\nJarvis> {text}\n")
-    subprocess.Popen(
-        ["espeak-ng", "-v", "en-gb+m3", "-s", "150", "-p", "40", text],
-        stderr=subprocess.DEVNULL, stdout=subprocess.DEVNULL
+    subprocess.run(
+        ["espeak-ng", "-v", "en-gb+m3", "-s", "135", "-p", "40", text],
+        stderr=subprocess.DEVNULL
     )
 
 def chat(user_input):
@@ -37,33 +25,20 @@ def chat(user_input):
     history.append({"role": "assistant", "content": reply})
     return reply
 
-recognizer = sr.Recognizer()
-recognizer.energy_threshold = 300        # fixed low threshold — ignores calibration
-recognizer.dynamic_energy_threshold = False  # don't let it auto-raise
-recognizer.pause_threshold = 0.7        # wait 0.7s silence = done talking
-recognizer.phrase_threshold = 0.2
-recognizer.non_speaking_duration = 0.4
-
-mic = sr.Microphone()
-
-# Calibrate but cap the threshold
-print("Calibrating mic (2s)...")
-with mic as source:
-    recognizer.adjust_for_ambient_noise(source, duration=2)
-    # Cap it — never go above 800
-    if recognizer.energy_threshold > 800:
-        recognizer.energy_threshold = 300
-    print(f"Energy threshold: {recognizer.energy_threshold:.0f}")
-
-def listen(timeout=8, phrase_limit=25):
-    try:
-        with mic as source:
-            print("[ Listening... ]")
-            audio = recognizer.listen(source, timeout=timeout, phrase_time_limit=phrase_limit)
-        print("[ Recognizing... ]")
-        return recognizer.recognize_google(audio).lower()
-    except sr.WaitTimeoutError:
+def record_and_recognize(duration=5):
+    """Record via arecord then recognize — uses the working method."""
+    tmp = "/tmp/jarvis_listen.wav"
+    subprocess.run(
+        ["arecord", "-f", "S16_LE", "-r", "16000", "-c", "1", "-d", str(duration), tmp],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+    )
+    if not os.path.exists(tmp):
         return None
+    r = sr.Recognizer()
+    with sr.AudioFile(tmp) as source:
+        audio = r.record(source)
+    try:
+        return r.recognize_google(audio).lower()
     except sr.UnknownValueError:
         return None
     except sr.RequestError as e:
@@ -71,41 +46,44 @@ def listen(timeout=8, phrase_limit=25):
         return None
 
 print("\n" + "="*40)
-print("  JARVIS — Say 'Jarvis' to wake up")
+print("  JARVIS - Say 'Jarvis' to wake me up")
 print("="*40 + "\n")
 
-speak("Systems online, Dennis. Say Jarvis to wake me.")
+speak("Systems online. Say Jarvis to wake me.")
 
 STATE = "sleeping"
 
 while True:
     try:
         if STATE == "sleeping":
-            print("[ Sleeping — say 'Jarvis' to wake ]")
-            text = listen(timeout=10, phrase_limit=5)
+            print("[ Waiting for wake word: 'Jarvis'... ]")
+            text = record_and_recognize(duration=3)
             if text:
                 print(f"[ Heard: '{text}' ]")
                 if WAKE_WORD in text:
                     STATE = "listening"
-                    speak("Yes Dennis, how can I help?")
+                    speak("Yes? How can I help?")
+            else:
+                print("[ Nothing heard ]")
 
         elif STATE == "listening":
-            text = listen(timeout=8, phrase_limit=25)
+            print("[ Listening for your command... ]")
+            text = record_and_recognize(duration=5)
             if text:
                 print(f"\nYou> {text}")
-                if any(w in text for w in ["goodbye", "sleep", "dismissed", "stand by"]):
-                    speak("Standing by, Dennis.")
+                if any(w in text for w in ["goodbye", "go to sleep", "sleep", "dismissed"]):
+                    speak("Very well. Standing by, sir.")
                     STATE = "sleeping"
                     continue
                 reply = chat(text)
                 speak(reply)
             else:
-                speak("I'll be standing by, Dennis.")
+                speak("I'll be standing by.")
                 STATE = "sleeping"
 
     except KeyboardInterrupt:
-        speak("Goodbye, Dennis.")
+        speak("Goodbye, sir.")
         break
     except Exception as e:
         print(f"[Error: {e}]")
-        time.sleep(0.5)
+        time.sleep(1)
